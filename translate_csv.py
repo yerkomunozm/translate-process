@@ -64,7 +64,7 @@ Tu tarea es traducir íntegramente los segmentos que se te entreguen, respetando
 **Extensión:**
 - Máximo 2 líneas por segmento.
 - Máximo 42 caracteres por línea, contando espacios y signos de puntuación.
-- Cuando el contenido pueda expresarse naturalmente en una sola línea, utiliza una sola línea.
+- Usa normalmente una sola línea si el texto cabe en 42 caracteres. Si supera el límite, divídelo en dos líneas. En un diálogo con dos hablantes, asigna una línea a cada uno.
 
 **Formato pirámide:**
 - En los subtítulos de dos líneas, la primera línea debe ser igual o más corta que la segunda.
@@ -73,9 +73,10 @@ Tu tarea es traducir íntegramente los segmentos que se te entreguen, respetando
 - No fuerces divisiones antinaturales solo para conseguir una distribución visual determinada.
 
 **Segmentación:**
-- Divide las líneas en puntos sintácticamente naturales.
-- Mantén juntos los grupos de palabras que forman una unidad de significado.
-- Evita separar artículos de sustantivos, preposiciones de sus complementos y otras construcciones estrechamente relacionadas.
+- Cuando debas dividir el texto en dos líneas, prefiere cortar después de un signo de puntuación, antes de una conjunción o antes de una preposición. Haz el corte únicamente si respeta la unidad sintáctica.
+- Mantén juntos el sustantivo y su artículo, el sustantivo y su adjetivo, y el nombre de pila y el apellido.
+- Mantén juntos el verbo y su pronombre sujeto, el verbo y la preposición que rige, y el verbo y su auxiliar, pronombre reflexivo o negación.
+- Mantén la preposición junto a su complemento y prioriza estos vínculos sintácticos sobre el formato pirámide.
 - Respeta el orden y los límites de los segmentos. No fusiones segmentos, no desplaces información entre ellos y no modifiques sus id.
 
 **Diálogos:**
@@ -196,9 +197,76 @@ def translate_batch(api_key, model, system, context, batch, following=()):
     raise RuntimeError(f"El modelo no devolvió los ids esperados para el lote {expected[0]}..{expected[-1]}")
 
 
+def format_subtitle(text, max_chars=42):
+    """Ajusta los saltos de línea y conserva un turno de diálogo por línea."""
+    lines = text.splitlines()
+    if re.match(r"\s*[-–—][ \t]+\S", text):
+        dialogue = " ".join(line.strip() for line in lines)
+        turns = re.split(r"[ \t]+(?=[-–—][ \t]+\S)", dialogue)
+        if len(turns) > 1:
+            return "\n".join(turns)
+    if any(re.match(r"\s*[-–—]\s", line) for line in lines):
+        return text
+    if len(lines) == 1 and len(text) <= max_chars:
+        return text
+    single_line = " ".join(line.strip() for line in lines)
+    if len(single_line) <= max_chars:
+        return single_line
+    # Cuando hay que reparar el corte, usa señales léxicas en español.
+    preferred_starts = {
+        "a", "al", "ante", "antes", "aunque", "bajo", "con", "contra", "de",
+        "del", "desde", "después", "e", "en", "entre", "hacia", "hasta", "ni", "o", "para",
+        "pero", "por", "porque", "según", "si", "sin", "sino", "sobre", "u", "y",
+    }
+    weak_endings = {
+        "el", "la", "las", "lo", "los", "me", "no", "nos", "os", "que",
+        "se", "te", "un", "una", "unas", "unos",
+    }
+    before_de = {
+        "antes", "cerca", "debajo", "delante", "dentro", "después", "detrás",
+        "fuera", "lejos", "par", "través",
+    }
+    candidates = []
+    for match in re.finditer(r"<[^<>]*>|[ \t]+", single_line):
+        if match.group().startswith("<"):
+            continue
+        first = single_line[:match.start()]
+        second = single_line[match.end():]
+        if not first or not second or max(len(first), len(second)) > max_chars:
+            continue
+        visible_first = re.sub(r"<[^<>]*>", "", first).rstrip()
+        visible_second = re.sub(r"<[^<>]*>", "", second).lstrip()
+        if not visible_first or not visible_second:
+            continue
+        after_punctuation = visible_first.endswith((",", ".", ":", ";", "?", "!", "…"))
+        last_word = visible_first.split()[-1].lower()
+        next_word = visible_second.split()[0].lstrip("¿¡").lower()
+        splits_phrase = next_word == "de" and last_word in before_de
+        weak_cut = splits_phrase or last_word in weak_endings or (
+            last_word in preferred_starts and last_word not in {"antes", "después"}
+        )
+        if not weak_cut and lines == [first, second]:
+            # Conserva el corte sintáctico del modelo, incluso sin pirámide.
+            return text
+        score = (
+            weak_cut,
+            not after_punctuation,
+            next_word not in preferred_starts,
+            len(first) > len(second),
+            abs(len(first) - len(second)),
+        )
+        candidates.append((score, first, second))
+
+    if not candidates:
+        return text
+
+    _, first, second = min(candidates, key=lambda candidate: candidate[0])
+    return f"{first}\n{second}"
+
+
 def check_format(text, max_lines=2, max_chars=42):
     """Avisos de formato de subtitulado (no corrige; solo informa)."""
-    lines = text.split("\n")
+    lines = text.splitlines()
     warnings = []
     if len(lines) > max_lines:
         warnings.append(f"{len(lines)} líneas (máx. {max_lines})")
@@ -330,8 +398,8 @@ def main():
             nxt = rows[idxs[-1] + 1 : idxs[-1] + 1 + args.lookahead]
             translated = translate_batch(api_key, args.model, system, prev, batch, nxt)
             for r, t in zip(batch, translated):
-                r["target"] = t
-                for w in check_format(t):
+                r["target"] = format_subtitle(t)
+                for w in check_format(r["target"]):
                     print(f"  aviso segmento {r['segment_no']}: {w}", file=sys.stderr)
             save()  # guarda tras cada lote: si algo falla, se puede reanudar
             print(f"  {start + len(idxs)}/{len(pending)} traducidos")

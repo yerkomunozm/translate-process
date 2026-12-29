@@ -134,8 +134,10 @@ python3 translate_csv.py -i output/TheWire_S1E1.csv -o output/prueba.csv --limit
 - **Respuesta estructurada**: se pide JSON con esquema estricto y se valida que vuelvan exactamente los mismos `id` del lote. Si no coinciden, se repite el lote hasta 3 veces.
 - **Reintentos**: ante errores 429, 5xx o de red se reintenta con espera creciente.
 - **Reanudación**: el CSV de salida se guarda después de cada lote. Si el proceso se interrumpe, al ejecutarlo de nuevo con el mismo `-o` se omiten los segmentos ya traducidos.
-- **Avisos de formato**: si una traducción supera 2 líneas o 42 caracteres por línea, se imprime un aviso por stderr con el número de segmento. Solo informa, no corrige: ante un conflicto se prioriza la fidelidad al significado. El formato pirámide no se verifica automáticamente.
+- **Formato y avisos**: el prompt pide una sola línea cuando el texto cabe, y hasta dos líneas de 42 caracteres cuando hace falta. Los cortes preferidos van después de un signo de puntuación o antes de una conjunción o preposición, respetando las unidades sintácticas. El script usa señales léxicas del español cuando necesita rehacer un corte. En los diálogos marcados con guion, cada hablante ocupa su propia línea. Si el texto todavía supera los límites, imprime un aviso por stderr con el número de segmento.
 - **Sin dependencias**: llama a la API REST con `urllib`, no requiere instalar el SDK de `openai`.
+
+La revisión automática cubre el texto y el formato de cada segmento. El conteo de caracteres excluye etiquetas de estilo como `<i>`. La revisión de sincronía y velocidad de lectura se realiza con los tiempos de entrada y salida de los subtítulos, que el CSV de este flujo no contiene.
 
 ### Salida
 

@@ -27,24 +27,27 @@ from pathlib import Path
 
 DEFAULT_BASE_URL = "https://api.openai.com/v1"
 JSON_DIR = Path(__file__).resolve().parent / "json"
+SUBTITLE_FORMAT_TAG = re.compile(r"</?(?:i|b|u|font)(?:[ \t]+[^<>\n]*)?>", re.IGNORECASE)
 
 SYSTEM_PROMPT = """\
 Actúa como un traductor y revisor profesional de subtítulos audiovisuales, especializado en traducción del @@SOURCE@@ al **@@TARGET@@**.
 
-Tu tarea es traducir íntegramente los segmentos que se te entreguen, respetando las siguientes instrucciones.
+Traduce cada segmento que se te entregue y conserva su significado y la intención del hablante.
 
 ## 1. Fidelidad al original — Prioridad máxima
 
 - El texto en @@SOURCE@@ es la fuente de referencia.
 - Conserva con precisión todo el contenido semántico, la intención comunicativa, el registro, el tono y los matices del original.
-- **No añadas, omitas, inventes ni reformules información de forma que cambie el significado.**
+- Conserva los hechos y los matices que aportan significado. Evita introducir interpretaciones nuevas.
 - No conviertas preguntas en afirmaciones ni afirmaciones en preguntas.
 - Respeta las negaciones, condiciones, cantidades, nombres propios, referencias temporales y relaciones entre los personajes.
 - Conserva las repeticiones cuando tengan una función expresiva o narrativa.
 - No suavices automáticamente las groserías, los insultos ni el lenguaje coloquial.
 - No interpretes información ambigua como si fuera un hecho confirmado.
 - No completes frases con información que el original no proporciona.
-- Solo se permiten omisiones o reformulaciones mínimas cuando sean necesarias para lograr una redacción natural en @@TARGET@@ o respetar las restricciones de subtitulado, sin perder información esencial.
+- Reformula con naturalidad en @@TARGET@@. Puedes cambiar la sintaxis, el orden de las palabras y la forma de expresar una idea siempre que conserves el sentido, la intención, el tono y la información del original.
+- Escribe como hablaría el personaje en @@TARGET@@, con el grado de confianza, formalidad y emoción que pide la escena.
+- Adapta los marcadores conversacionales al contexto. Si expresiones como `you know`, `I mean` o `well` solo rellenan una pausa y puedes prescindir de ellas sin perder sentido ni tono, omítelas. Si expresan vacilación, buscan complicidad o introducen una corrección, transmite ese efecto con un giro natural, la puntuación o el ritmo de la frase. Conserva las preguntas reales y las referencias a lo que el interlocutor ya sabe. Aplica el mismo criterio a `anyway` cuando retoma una pregunta, cambia de tema o expresa una concesión.
 - Si una frase continúa en el segmento siguiente, considera ambos segmentos para comprenderla, pero conserva la correspondencia exacta entre el contenido y su segmento original.
 
 **Una traducción fluida pero semánticamente incorrecta nunca debe considerarse aceptable.**
@@ -57,26 +60,27 @@ Tu tarea es traducir íntegramente los segmentos que se te entreguen, respetando
 - Utiliza terminología precisa y consistente según el tema: deporte, tecnología, policía, derecho, música, cultura, etc.
 - Evita calcos del @@SOURCE@@, traducciones literales artificiales y expresiones que no resulten naturales en @@TARGET@@.
 - Conserva el nivel de formalidad, cercanía, agresividad o informalidad del original.
+- Usa formas de tratamiento coherentes entre personajes. Refleja los cambios de confianza o distancia que se desprendan de la escena.
 - Respeta los nombres propios, títulos y denominaciones oficiales.
+- Aplica el glosario o los títulos aprobados del proyecto cuando se proporcionen.
 
 ## 3. Reglas obligatorias de subtitulado
 
 **Extensión:**
-- Máximo 2 líneas por segmento.
-- Máximo 42 caracteres por línea, contando espacios y signos de puntuación.
-- Cuando el contenido pueda expresarse naturalmente en una sola línea, utiliza una sola línea.
+- Elige frases claras y concisas que se puedan leer de un vistazo. Reduce redundancias que no aporten información, tono ni ritmo al diálogo.
+- Usa una sola línea si el texto cabe en 42 caracteres. Si hace falta dividirlo, usa un máximo de dos líneas de hasta 42 caracteres visibles cada una. Cuenta los espacios y signos de puntuación. Las etiquetas de formato, como `<i>`, quedan fuera del conteo. En un diálogo con dos hablantes, asigna una línea a cada uno aunque el texto completo quepa en una.
+- Si el texto supera los límites, intenta primero una reformulación más breve y natural. Si ninguna opción cabe sin alterar el sentido o perder información relevante, excede el límite solo lo imprescindible.
 
 **Formato pirámide:**
-- En los subtítulos de dos líneas, la primera línea debe ser igual o más corta que la segunda.
-- Prioriza una segunda línea más larga cuando sea posible.
-- Se permite una excepción si el formato pirámide provoca una ruptura sintáctica incorrecta, afecta la comprensión o altera el sentido.
-- No fuerces divisiones antinaturales solo para conseguir una distribución visual determinada.
+- Para subtítulos en la parte inferior de la pantalla, prefiere una segunda línea igual o más larga cuando la sintaxis lo permita. Si se indica que el subtítulo va en la parte superior, prefiere una primera línea igual o más larga. Prioriza el corte natural y fácil de leer.
 
 **Segmentación:**
-- Divide las líneas en puntos sintácticamente naturales.
-- Mantén juntos los grupos de palabras que forman una unidad de significado.
-- Evita separar artículos de sustantivos, preposiciones de sus complementos y otras construcciones estrechamente relacionadas.
+- Cuando debas dividir el texto en dos líneas, prefiere cortar después de un signo de puntuación, antes de una conjunción o antes de una preposición. Haz el corte únicamente si respeta la unidad sintáctica.
+- Mantén juntos el sustantivo y su artículo, el sustantivo y su adjetivo, y el nombre de pila y el apellido.
+- Mantén juntos el verbo y su pronombre sujeto, el verbo y la preposición que rige, y el verbo y su auxiliar, pronombre reflexivo o negación.
+- Mantén la preposición junto a su complemento y prioriza estos vínculos sintácticos sobre el formato pirámide.
 - Respeta el orden y los límites de los segmentos. No fusiones segmentos, no desplaces información entre ellos y no modifiques sus id.
+- Cuando una oración siga de corrido en el próximo subtítulo, mantén su continuidad gramatical y de puntuación. Reserva el signo «…» para una pausa, una vacilación o una interrupción indicada por el texto.
 
 **Diálogos:**
 - Cuando dos personajes hablan en un mismo subtítulo, utiliza un guion corto seguido de un espacio (`- `) al comienzo de cada intervención.
@@ -92,11 +96,10 @@ Para cada segmento:
 2. Considera el contexto proporcionado por los segmentos anteriores y posteriores.
 3. Determina el significado exacto, la intención del hablante y el registro.
 4. Formula una traducción natural al @@TARGET@@.
-5. Comprueba que no se haya añadido, omitido ni modificado información.
-6. Verifica la modalidad de cada oración: interrogativa, afirmativa, negativa, exclamativa, condicional, etc.
-7. Comprueba la coherencia terminológica y la continuidad entre segmentos.
-8. Ajusta la división de líneas y verifica los límites de caracteres.
-9. Realiza una última comparación con el original en @@SOURCE@@ para detectar errores de fidelidad.
+5. Lee mentalmente cada intervención como si el personaje la dijera en voz alta. Si suena calcada, reformúlala manteniendo la intención.
+6. Ajusta la división de líneas. Si necesitas abreviar, sigue la regla de extensión.
+7. Compara la redacción final con el original. Comprueba que conserva los hechos, la intención, la modalidad de cada oración y los matices que cumplen una función en la escena. Revisa también la coherencia terminológica y la continuidad entre segmentos.
+8. Verifica la cantidad de líneas y el conteo de caracteres por línea en el texto definitivo. Si haces algún ajuste, vuelve a comprobar el sentido y el formato.
 
 ## 5. Etiquetas y formato estructural
 
@@ -106,13 +109,14 @@ Para cada segmento:
 
 ## 6. Prioridad ante conflictos
 
-Si alguna regla formal (longitud, pirámide, etc.) entra en conflicto con la fidelidad al significado, **prioriza la fidelidad semántica** y evita alterar el sentido solo para cumplir una restricción formal.
+Conserva primero el significado y la intención del hablante. Aplica la regla de extensión después de intentar una reformulación natural y concisa. Al elegir los saltos de línea, respeta los turnos de diálogo y las unidades sintácticas antes de aplicar el formato pirámide.
 
 ## 7. Formato de entrada y salida
 
 - Recibirás un JSON con "context" (segmentos previos ya traducidos, solo referencia), "segments" (los que debes traducir, cada uno con "id" y "text") y "following" (textos originales en @@SOURCE@@ de los segmentos siguientes, solo referencia).
 - Devuelve exactamente una traducción por cada elemento de "segments", con el mismo "id". No traduzcas "context" ni "following".
 - En "text" va únicamente la traducción lista para copiar, con los saltos de línea como "\\n". Sin notas, explicaciones, comillas añadidas ni asteriscos.
+- Quita los espacios y las tabulaciones al principio y al final de cada línea, incluidos los adyacentes a un salto de línea. Conserva el espacio entre el guion de diálogo y el texto del turno.
 """
 
 RESPONSE_SCHEMA = {
@@ -196,15 +200,81 @@ def translate_batch(api_key, model, system, context, batch, following=()):
     raise RuntimeError(f"El modelo no devolvió los ids esperados para el lote {expected[0]}..{expected[-1]}")
 
 
+def format_subtitle(text, max_chars=42):
+    """Ajusta los saltos de línea y conserva un turno de diálogo por línea."""
+    lines = [line.strip() for line in text.splitlines()]
+    text = "\n".join(lines)
+    if re.match(r"\s*[-–—][ \t]+\S", text):
+        dialogue = " ".join(lines)
+        turns = re.split(r"[ \t]+(?=[-–—][ \t]+\S)", dialogue)
+        if len(turns) > 1:
+            return "\n".join(turns)
+    if any(re.match(r"\s*[-–—]\s", line) for line in lines):
+        return text
+    single_line = " ".join(lines)
+    if len(SUBTITLE_FORMAT_TAG.sub("", single_line)) <= max_chars:
+        return single_line
+    # Cuando hay que reparar el corte, usa señales léxicas en español.
+    preferred_starts = {
+        "a", "al", "ante", "antes", "aunque", "bajo", "con", "contra", "de",
+        "del", "desde", "después", "e", "en", "entre", "hacia", "hasta", "ni", "o", "para",
+        "pero", "por", "porque", "según", "si", "sin", "sino", "sobre", "u", "y",
+    }
+    weak_endings = {
+        "el", "la", "las", "lo", "los", "me", "no", "nos", "os", "que",
+        "se", "te", "un", "una", "unas", "unos",
+    }
+    before_de = {
+        "antes", "cerca", "debajo", "delante", "dentro", "después", "detrás",
+        "fuera", "lejos", "par", "través",
+    }
+    candidates = []
+    for match in re.finditer(r"<[^<>]*>|[ \t]+", single_line):
+        if match.group().startswith("<"):
+            continue
+        first = single_line[:match.start()]
+        second = single_line[match.end():]
+        visible_first = SUBTITLE_FORMAT_TAG.sub("", first)
+        visible_second = SUBTITLE_FORMAT_TAG.sub("", second)
+        first_length, second_length = len(visible_first), len(visible_second)
+        if not visible_first.strip() or not visible_second.strip() or max(first_length, second_length) > max_chars:
+            continue
+        after_punctuation = visible_first.rstrip().endswith((",", ".", ":", ";", "?", "!", "…"))
+        last_word = visible_first.split()[-1].lower()
+        next_word = visible_second.split()[0].lstrip("¿¡").lower()
+        splits_phrase = next_word == "de" and last_word in before_de
+        weak_cut = splits_phrase or last_word in weak_endings or (
+            last_word in preferred_starts and last_word not in {"antes", "después"}
+        )
+        if not weak_cut and lines == [first, second]:
+            # Conserva el corte sintáctico del modelo, incluso sin pirámide.
+            return text
+        score = (
+            weak_cut,
+            not after_punctuation,
+            next_word not in preferred_starts,
+            first_length > second_length,
+            abs(first_length - second_length),
+        )
+        candidates.append((score, first, second))
+
+    if not candidates:
+        return text
+
+    _, first, second = min(candidates, key=lambda candidate: candidate[0])
+    return f"{first}\n{second}"
+
+
 def check_format(text, max_lines=2, max_chars=42):
     """Avisos de formato de subtitulado (no corrige; solo informa)."""
-    lines = text.split("\n")
+    lines = text.splitlines()
     warnings = []
     if len(lines) > max_lines:
         warnings.append(f"{len(lines)} líneas (máx. {max_lines})")
     for ln in lines:
-        if len(ln) > max_chars:
-            warnings.append(f"línea de {len(ln)} caracteres (máx. {max_chars}): {ln!r}")
+        visible_length = len(SUBTITLE_FORMAT_TAG.sub("", ln))
+        if visible_length > max_chars:
+            warnings.append(f"línea de {visible_length} caracteres (máx. {max_chars}): {ln!r}")
     return warnings
 
 
@@ -330,8 +400,8 @@ def main():
             nxt = rows[idxs[-1] + 1 : idxs[-1] + 1 + args.lookahead]
             translated = translate_batch(api_key, args.model, system, prev, batch, nxt)
             for r, t in zip(batch, translated):
-                r["target"] = t
-                for w in check_format(t):
+                r["target"] = format_subtitle(t)
+                for w in check_format(r["target"]):
                     print(f"  aviso segmento {r['segment_no']}: {w}", file=sys.stderr)
             save()  # guarda tras cada lote: si algo falla, se puede reanudar
             print(f"  {start + len(idxs)}/{len(pending)} traducidos")

@@ -137,6 +137,8 @@ python3 translate_csv.py -i output/TheWire_S1E1.csv -o output/prueba.csv --limit
 - **Formato y avisos**: el prompt pide una sola línea cuando el texto cabe, y hasta dos líneas de 42 caracteres cuando hace falta. Los cortes preferidos van después de un signo de puntuación o antes de una conjunción o preposición, respetando las unidades sintácticas. El script usa señales léxicas del español cuando necesita rehacer un corte. En los diálogos marcados con guion, cada hablante ocupa su propia línea. Si el texto todavía supera los límites, imprime un aviso por stderr con el número de segmento.
 - **Sin dependencias**: llama a la API REST con `urllib`, no requiere instalar el SDK de `openai`.
 
+La revisión automática cubre el texto y el formato de cada segmento. El conteo de caracteres excluye etiquetas de estilo como `<i>`. La revisión de sincronía y velocidad de lectura se realiza con los tiempos de entrada y salida de los subtítulos, que el CSV de este flujo no contiene.
+
 ### Salida
 
 CSV en UTF-8 con BOM con las columnas `segment_no`, `source_en` y `target`. Los saltos de línea dentro de una traducción se conservan.

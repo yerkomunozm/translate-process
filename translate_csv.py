@@ -27,6 +27,7 @@ from pathlib import Path
 
 DEFAULT_BASE_URL = "https://api.openai.com/v1"
 JSON_DIR = Path(__file__).resolve().parent / "json"
+SUBTITLE_FORMAT_TAG = re.compile(r"</?(?:i|b|u|font)(?:[ \t]+[^<>\n]*)?>", re.IGNORECASE)
 
 SYSTEM_PROMPT = """\
 Actúa como un traductor y revisor profesional de subtítulos audiovisuales, especializado en traducción del @@SOURCE@@ al **@@TARGET@@**.
@@ -201,18 +202,17 @@ def translate_batch(api_key, model, system, context, batch, following=()):
 
 def format_subtitle(text, max_chars=42):
     """Ajusta los saltos de línea y conserva un turno de diálogo por línea."""
-    lines = text.splitlines()
+    lines = [line.strip() for line in text.splitlines()]
+    text = "\n".join(lines)
     if re.match(r"\s*[-–—][ \t]+\S", text):
-        dialogue = " ".join(line.strip() for line in lines)
+        dialogue = " ".join(lines)
         turns = re.split(r"[ \t]+(?=[-–—][ \t]+\S)", dialogue)
         if len(turns) > 1:
             return "\n".join(turns)
     if any(re.match(r"\s*[-–—]\s", line) for line in lines):
         return text
-    if len(lines) == 1 and len(text) <= max_chars:
-        return text
-    single_line = " ".join(line.strip() for line in lines)
-    if len(single_line) <= max_chars:
+    single_line = " ".join(lines)
+    if len(SUBTITLE_FORMAT_TAG.sub("", single_line)) <= max_chars:
         return single_line
     # Cuando hay que reparar el corte, usa señales léxicas en español.
     preferred_starts = {
@@ -234,13 +234,12 @@ def format_subtitle(text, max_chars=42):
             continue
         first = single_line[:match.start()]
         second = single_line[match.end():]
-        if not first or not second or max(len(first), len(second)) > max_chars:
+        visible_first = SUBTITLE_FORMAT_TAG.sub("", first)
+        visible_second = SUBTITLE_FORMAT_TAG.sub("", second)
+        first_length, second_length = len(visible_first), len(visible_second)
+        if not visible_first.strip() or not visible_second.strip() or max(first_length, second_length) > max_chars:
             continue
-        visible_first = re.sub(r"<[^<>]*>", "", first).rstrip()
-        visible_second = re.sub(r"<[^<>]*>", "", second).lstrip()
-        if not visible_first or not visible_second:
-            continue
-        after_punctuation = visible_first.endswith((",", ".", ":", ";", "?", "!", "…"))
+        after_punctuation = visible_first.rstrip().endswith((",", ".", ":", ";", "?", "!", "…"))
         last_word = visible_first.split()[-1].lower()
         next_word = visible_second.split()[0].lstrip("¿¡").lower()
         splits_phrase = next_word == "de" and last_word in before_de
@@ -254,8 +253,8 @@ def format_subtitle(text, max_chars=42):
             weak_cut,
             not after_punctuation,
             next_word not in preferred_starts,
-            len(first) > len(second),
-            abs(len(first) - len(second)),
+            first_length > second_length,
+            abs(first_length - second_length),
         )
         candidates.append((score, first, second))
 
@@ -273,8 +272,9 @@ def check_format(text, max_lines=2, max_chars=42):
     if len(lines) > max_lines:
         warnings.append(f"{len(lines)} líneas (máx. {max_lines})")
     for ln in lines:
-        if len(ln) > max_chars:
-            warnings.append(f"línea de {len(ln)} caracteres (máx. {max_chars}): {ln!r}")
+        visible_length = len(SUBTITLE_FORMAT_TAG.sub("", ln))
+        if visible_length > max_chars:
+            warnings.append(f"línea de {visible_length} caracteres (máx. {max_chars}): {ln!r}")
     return warnings
 
 
